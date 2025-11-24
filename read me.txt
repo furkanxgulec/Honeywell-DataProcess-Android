@@ -1,0 +1,189 @@
+Faydalı Linkler
+sps-support.honeywell.com/s/article/Android-Data-Processing-Settings-What-is-Wedge-as-keys-for
+youtube.com/watch?v=Fyrn8xWHgVA&t=187s
+CT50 Android: Full Example for using "EasyDL 2.1 Total Freedom Plug-in for Android". DataEdting for KeyBoard Wedge.
+
+Nov 27, 2024Knowledge
+
+Title
+How to write a Data Edit plugin for Android devices?
+Article Number
+000061408
+
+Question / Problem
+How can I let the device convert the Barcode data digits to hex values before wedging into an application?
+CT60 - Edit barcode data
+How to write a Data Edit plugin for Android devices?
+Customer knows how to set a prefix but he'd like to know if it is possible to have that prefix specifically set to only one symbology
+Environment
+Mobility Hardware: 75e Android, CT50 Android, CT60 Android, ScanPal EDA50, CN51 Android, CN80 Android, ScanPal EDA51
+Operating Systems: Android 6, Android 7, Android 8
+Answer / Solution
+Sample
+For this project the incoming barcode data will be changed to a hex data stream.
+
+In Android Studio start a new project and select the Blank or Empty activity template. Then add a new Class "DataEditing" with a right click on the activity java package in Project browser. Here the package name is hsm.dataeditinghex. The new class has to extend BroadcastReceiver:
+package hsm.dataeditinghex;
+...
+public class DataEditing  extends BroadcastReceiver
+{
+    @Override
+    public void onReceive(Context context, Intent intent)
+    {
+        String ScanResult = intent.getStringExtra("data");//Read the scan result from the Intent
+
+        //---------------------------------------------
+        //Modify the scan result as needed.
+        //---------------------------------------------
+
+        //Return the Modified scan result string
+        Bundle bundle = new Bundle();
+        //convert data to hex string
+        byte[] digits = ScanResult.getBytes();
+
+        //see http://stackoverflow.com/questions/19450452/how-to-convert-byte-array-to-hex-format-in-java
+        Formatter formatter = new Formatter();
+        for (byte b : digits) {
+            formatter.format("%02x", b);
+        }
+        String hex = formatter.toString();
+
+        //return edited data
+        bundle.putString("data", hex);
+
+        Log.d("DataEditingHex: ", "Intent Detected: " + ScanResult.trim() + " / " + hex);
+
+        setResultExtras(bundle);
+    }
+...
+}
+
+In the manifest of the activity add the receiver definition:
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android""
+    package="hsm.dataeditinghex">
+    <application
+        ...
+        <activity
+            android:name=".MainActivity"
+            ...
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".DataEditing">
+            <intent-filter>
+                <action android:name="com.honeywell.decode.intent.action.EDIT_DATA" />
+                </action>
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".SettingsActivity"
+            android:label="@string/title_activity_settings"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="com.honeywell.decode.intent.action.EDIT_SETTINGS" />
+            </intent-filter>
+        </activity>
+    </application>
+    ...
+</manifest>
+Notes
+The underlined bold terms are essential!
+The .DataEditing is the name of the class that implements the BroadcastReceiver.
+The cursive part is needed, if a Settings activity should be shown nearby the Plugin in Data Processing settings.
+The plugin will not show in the selection, if "com.honeywell.decode.intent.action.EDIT_DATA" is missing.
+Setup
+On the CT50 go to "Settings">"Honeywell Settings">"Scanning" and in "App Profiles" click the "Default" profile. Then open "Data Processing Settings". Ensure that "Wedge" is checked and for "Data Editing Plugin" enter the package name and the class name of the class created above "hsm.dataeditinghex/.DataEditing":
+               image.png
+ 
+
+The "Scan To Intent" settings does not matter.
+
+Build an apk and install the new activity on the CT50. The activity will then be used to change the data of all Barcode Data that goes thru the Keyboard Wedge. That includes also Prefix, Suffix and Symbology Prefix settings. Prefix and Suffix can be added inside the java class just before the new data is set. If a Symbology Prefix is needed, this must be excluded from the data change in the java code that does the replacements.
+
+No option to enter Plugin name?
+Newer CommonES do not offer manual input for the "Data Editing Plugin". The device will offer all 'plugins' that registered for the EDIT_DATA  intent. The Manifest has to be changed to use this special intent name:
+
+<receiver
+    android:name=".DataEdit"
+    android:enabled="true"
+    android:exported="true"
+    android:label="Edit">
+    <intent-filter>
+        <action android:name="com.honeywell.decode.intent.action.EDIT_DATA" />
+    </intent-filter>
+</receiver>
+The android:name property still has to hold the class that extends BroadcastReceiver (here .DataEdit). The android:label property will be shown in the plugin selection list:
+
+image.png
+
+Edit Settings support
+If the device shows an option "Edit Settings" below the "Data Editing Plugin", the following can be used to provide a settings dialog.
+Add a new preferences xml to define the settings to control (res/xml/preferences.xml)
+
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android""
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    >
+    <PreferenceCategory
+        android:title="Scanner Operation"
+        android:key="scanops_category"
+        >
+
+        <CheckBoxPreference
+            android:key="perform_scanops"
+            android:summary="Enable automatic or normal scan mode"
+            android:title="Automatic scan mode"
+            android:defaultValue="true"/>
+    </PreferenceCategory>
+</PreferenceScreen>
+Add the preferences style to the application styles.xml:
+
+<item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+Add an empty Fragment to the application (the layout is defined by the xml)
+
+public class SettingsFragment extends PreferenceFragmentCompat implements Common {
+    static String TAG="SettingsFragment";
+    public SettingsFragment() {
+        // Required empty public constructor
+    }
+    @Override
+    public void onCreatePreferences(Bundle savedInstanceState,
+                                    String rootKey) {
+        Log.d(TAG, "SettingsFragment onCreatePreferences");
+        setPreferencesFromResource(R.xml.preferences, rootKey);
+    }
+    public static SettingsFragment newInstance() {
+        Log.d(TAG, "SettingsFragment newInstance");
+        SettingsFragment fragment = new SettingsFragment();
+        return fragment;
+    }
+}
+Add another empty activity to hold the Preferences Fragment.
+
+public class SettingsActivity extends AppCompatActivity {
+    String TAG="SettingsActivity";
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        //addPreferencesFromResource(R.xml.preferences);
+        Log.d(TAG,"SettingsActivity onCreate");
+        SettingsFragment settingsFragment=new SettingsFragment().newInstance();
+        FragmentManager fm = getSupportFragmentManager();
+        fm.beginTransaction()
+                .replace(android.R.id.content, new com.honeywell.sample.dataeditingplugin.SettingsFragment().newInstance())
+                .commit();
+    }
+}
+
+In Manifest.xml add another Intent filter:
+
+<activity android:name=".SettingsActivity"
+    android:theme="@style/AppTheme">
+    <intent-filter>
+        <action android:name="com.honeywell.decode.intent.action.EDIT_SETTINGS" />
+    </intent-filter>
+</activity>
